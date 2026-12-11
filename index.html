@@ -437,7 +437,7 @@ function step(dt){
     else{const u=Math.min((t-.9)/.25,1);S.lid=.95*(1-u*u);if(u>=1&&!S.fired.c){S.fired.c=1;sfx.close()}}
     S.core=Math.max(0,.8-t*1.4);seam=Math.max(0,.8-t*2);
     if(t<.2&&!reduce){const k=.016*(1-t/.2);shake=[(Math.random()-.5)*k,(Math.random()-.5)*k]}
-    if(t>=1.45){S.mode="idle";S.lid=0;S.core=0;$("hint").textContent="跑掉了，再扔一次";$("hint").classList.remove("gone")}
+    if(t>=1.45){S.mode="idle";S.lid=0;S.core=0;S.gemTier=0;setTintT(0);$("hint").textContent="跑掉了，再扔一次";$("hint").classList.remove("gone")}
   }
   else if(S.mode==="open"){
     S.lid=1.95*(1-Math.exp(-6.5*t)*Math.cos(8.5*t));
