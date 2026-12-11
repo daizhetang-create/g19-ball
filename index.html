@@ -26,6 +26,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 #toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #hint{position:fixed;left:50%;transform:translateX(-50%);font-size:15px;color:var(--soft);pointer-events:none;white-space:nowrap;transition:opacity .4s}
 #hint.pulse{animation:pl 2.2s ease-in-out infinite}
+#hint.gone{animation:none;opacity:0}
 @keyframes pl{50%{opacity:.35}}
 #qc{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translate(-50%,16px);width:min(92vw,620px);padding:16px 18px 14px;border-radius:18px;background:rgba(18,14,11,.76);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(var(--tint),.32);opacity:0;pointer-events:none;transition:opacity .45s,transform .45s}
 #qc.side{bottom:auto;transform:translate(0,16px)}
@@ -85,7 +86,7 @@ textarea{width:100%;min-height:130px;font-size:16px;line-height:1.5;font-family:
 
 <script id="fs" type="x-shader/x-fragment">#version 300 es
 precision highp float;
-uniform vec2 uRes;uniform float uT,uWob,uLid,uGem,uSeam,uCore,uCam,uOff,uSpin,uSq;uniform vec2 uShake;uniform vec3 uPos,uTint;
+uniform vec2 uRes;uniform float uT,uWob,uLid,uGem,uSeam,uCore,uCam,uOff,uSpin,uSq,uRays,uRayN;uniform vec2 uShake,uBall;uniform vec3 uPos,uTint;
 out vec4 fragColor;
 #define PI 3.14159265
 float gPx=.002;
@@ -95,6 +96,8 @@ vec3 toLid(vec3 q){vec3 h=vec3(0.,.015,-1.);q-=h;q.yz=rot(-uLid)*q.yz;return q+h
 float sdRing(vec3 p,float r,float y,vec2 h,float rr){vec2 d=abs(vec2(length(p.xz)-r,p.y-y))-h;return min(max(d.x,d.y),0.)+length(max(d,0.))-rr;}
 const vec3 GEM=vec3(0.,-.045,.995);
 vec2 mapBall(vec3 p){
+  float bd=length(p-uPos)-(1.2+uLid*1.05);
+  if(bd>.25)return vec2(bd,2.);
   vec3 q=toBall(p);
   vec2 res=vec2(max(abs(length(q)-.965)-.035,q.y+.012),2.);
   vec3 l=toLid(q);
@@ -113,7 +116,7 @@ vec2 mapBall(vec3 p){
 }
 vec2 map(vec3 p){vec2 b=mapBall(p);return p.y<b.x?vec2(p.y,1.):b;}
 vec3 nrm(vec3 p){const vec2 e=vec2(.0007,-.0007);return normalize(e.xyy*map(p+e.xyy).x+e.yyx*map(p+e.yyx).x+e.yxy*map(p+e.yxy).x+e.xxx*map(p+e.xxx).x);}
-float shadow(vec3 ro,vec3 rd){float r=1.,t=.02;for(int i=0;i<44;i++){float h=mapBall(ro+rd*t).x;r=min(r,9.*h/t);t+=clamp(h,.015,.3);if(r<.001||t>8.)break;}return clamp(r,0.,1.);}
+float shadow(vec3 ro,vec3 rd){float r=1.,t=.02;for(int i=0;i<34;i++){float h=mapBall(ro+rd*t).x;r=min(r,9.*h/t);t+=clamp(h,.02,.35);if(r<.001||t>7.)break;}return clamp(r,0.,1.);}
 float ao(vec3 p,vec3 n){float o=0.,s=1.;for(int i=1;i<=5;i++){float h=.025*float(i);o+=(h-map(p+n*h).x)*s;s*=.65;}return clamp(1.-3.*o,0.,1.);}
 float box(vec3 d,vec3 c,vec2 s,float rad){
   float k=dot(d,c);if(k<.2)return 0.;
@@ -192,10 +195,10 @@ vec3 shadeFloor(vec3 p,vec3 rd,float t){
   col+=mix(vec3(.95,.68,.32),uTint,clamp(uCore+uSeam,0.,1.))*ring*(.035+.55*uCore+.2*uSeam)*(.4+.6*spot);
   vec3 r=reflect(rd,n);
   float ft=0.,fm=-1.;
-  for(int i=0;i<56;i++){vec2 hh=mapBall(p+n*.003+r*ft);if(hh.x<.0015){fm=hh.y;break;}ft+=hh.x;if(ft>10.)break;}
+  for(int i=0;i<40;i++){vec2 hh=mapBall(p+n*.003+r*ft);if(hh.x<.0015){fm=hh.y;break;}ft+=hh.x;if(ft>3.5)break;}
   float fre=.05+.45*pow(1.-max(dot(n,-rd),0.),5.);
   vec3 rc=fm>1.5?shadeBall(p+n*.003+r*ft,r,fm,false):env(r)*.25;
-  col+=rc*fre*.7*exp(-ft*.18);
+  col+=rc*fre*.6*exp(-ft*.9);
   return mix(col,bg(rd),smoothstep(7.,20.,t));
 }
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
@@ -216,6 +219,11 @@ void main(){
   vec3 col;
   if(m<0.)col=bg(rd);
   else{vec3 p=ro+rd*t;gPx=t*2./(min(uRes.x,uRes.y)*2.25);col=m<1.5?shadeFloor(p,rd,t):shadeBall(p,rd,m,true);}
+  if(uRays>.002&&m<1.5){
+    vec2 dv=uv-uBall;float a=atan(dv.y,dv.x),ln=length(dv);
+    float ray=pow(.5+.5*cos((a-uT*.16)*uRayN),22.)*smoothstep(.15,.6,ln)*exp(-ln*.45);
+    col+=uTint*ray*uRays*(m<0.?.9:.35)+uTint*uRays*.05*exp(-ln*1.2);
+  }
   col+=glow;
   col=aces(col*1.05);
   col=pow(col,vec3(.4545));
@@ -295,7 +303,7 @@ function initGL(){
   gl.useProgram(pr);
   const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(pr,"a");gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-  ["uRes","uT","uWob","uLid","uGem","uSeam","uCore","uCam","uOff","uSpin","uSq","uShake","uPos","uTint"].forEach(k=>U[k]=gl.getUniformLocation(pr,k));
+  ["uRes","uT","uWob","uLid","uGem","uSeam","uCore","uCam","uOff","uSpin","uSq","uShake","uPos","uTint","uRays","uRayN","uBall"].forEach(k=>U[k]=gl.getUniformLocation(pr,k));
   return true;
 }
 const hasGL=initGL();
@@ -351,7 +359,7 @@ function start(){
   S.escAt=(!S.lastEsc&&list.length>1&&Math.random()<.13)?(Math.random()<.5?1:2):-1;S.lastEsc=S.escAt>=0;
   S.gemTier=0;setTintT(0);
   S.mode=reduce?"shake":"toss";S.t0=T;S.fired={};
-  $("hint").style.opacity=0;
+  $("hint").classList.add("gone");
   if(!reduce)sfx.whoosh();
 }
 function spray(at,n,col,sp0,sp1,up,life){
@@ -429,7 +437,7 @@ function step(dt){
     else{const u=Math.min((t-.9)/.25,1);S.lid=.95*(1-u*u);if(u>=1&&!S.fired.c){S.fired.c=1;sfx.close()}}
     S.core=Math.max(0,.8-t*1.4);seam=Math.max(0,.8-t*2);
     if(t<.2&&!reduce){const k=.016*(1-t/.2);shake=[(Math.random()-.5)*k,(Math.random()-.5)*k]}
-    if(t>=1.45){S.mode="idle";S.lid=0;S.core=0;$("hint").textContent="跑掉了，再扔一次";$("hint").style.opacity=1}
+    if(t>=1.45){S.mode="idle";S.lid=0;S.core=0;$("hint").textContent="跑掉了，再扔一次";$("hint").classList.remove("gone")}
   }
   else if(S.mode==="open"){
     S.lid=1.95*(1-Math.exp(-6.5*t)*Math.cos(8.5*t));
@@ -442,7 +450,7 @@ function step(dt){
   else if(S.mode==="closing"){
     const u=Math.min(t/.5,1),e=u*u*(3-2*u);
     S.lid=S.from.lid*(1-e);S.core=S.from.core*(1-e);
-    if(u>=1){S.mode="idle";S.lid=0;S.core=0;S.gemTier=0;setTintT(0);$("hint").textContent="点一下，扔出去";$("hint").style.opacity=1;if(S.auto){S.auto=false;setTimeout(start,180)}}
+    if(u>=1){S.mode="idle";S.lid=0;S.core=0;S.gemTier=0;setTintT(0);$("hint").textContent="点一下，扔出去";$("hint").classList.remove("gone");if(S.auto){S.auto=false;setTimeout(start,180)}}
   }
   if(S.mode==="idle"){S.lid=0;S.core=0}
   if(S.shakeK&&T-S.shakeT<.14){const k=S.shakeK*(1-(T-S.shakeT)/.14);shake=[shake[0]+(Math.random()-.5)*k,shake[1]+(Math.random()-.5)*k]}
@@ -455,13 +463,6 @@ function drawFx(dt){
   const c=project(S.pos,cam),R=c.s,tc=TIERS[S.mode==="open"||S.mode==="closing"?S.tier:S.gemTier].c;
   const rt=(S.mode==="open")?TIERS[S.tier].ray:0;
   rays+=(rt-rays)*Math.min(1,dt*(rt>rays?2.5:4));
-  if(rays>.003&&!reduce){
-    const n=S.tier===2?18:12,L=Math.hypot(W,H);
-    g2.save();g2.translate(c.x,c.y-R*.25);g2.rotate(T*.16);
-    const gr=g2.createRadialGradient(0,0,R*.5,0,0,L*.62);gr.addColorStop(0,rgba(tc,.2*rays));gr.addColorStop(1,rgba(tc,0));g2.fillStyle=gr;
-    for(let i=0;i<n;i++){const a=i/n*Math.PI*2;g2.beginPath();g2.moveTo(0,0);g2.arc(0,0,L,a-.05,a+.05);g2.closePath();g2.fill()}
-    g2.restore();
-  }
   if(beam>.003){
     g2.save();g2.translate(c.x,c.y-R*.9);g2.scale(1,4.2);
     const r0=R*1.05,gr=g2.createRadialGradient(0,0,0,0,0,r0);
@@ -517,12 +518,14 @@ function frame(now){
     gl.uniform1f(U.uGem,st.gem);gl.uniform1f(U.uSeam,st.seam);gl.uniform1f(U.uCore,S.core);gl.uniform1f(U.uCam,cam);gl.uniform1f(U.uOff,OFF);
     gl.uniform1f(U.uSpin,st.spin);gl.uniform1f(U.uSq,st.sq);gl.uniform2f(U.uShake,st.shake[0],st.shake[1]);
     gl.uniform3f(U.uPos,S.pos[0],S.pos[1],S.pos[2]);gl.uniform3f(U.uTint,S.tint[0],S.tint[1],S.tint[2]);
+    {const bc=project([0,1,0],cam);gl.uniform2f(U.uBall,(bc.x-W/2)/(M/2),(H/2-(bc.y-bc.s*.25))/(M/2));}
+    gl.uniform1f(U.uRays,reduce?0:rays);gl.uniform1f(U.uRayN,S.tier===2?18:12);
     gl.drawArrays(gl.TRIANGLES,0,3);
   }
   drawFx(dt);
   ema=ema*.93+real*.07;tuneT+=real/1000;
   if(tuneT>1.2&&hasGL){tuneT=0;
-    if(ema>24&&scale>.45){scale*=.82;resize()}
+    if(ema>26&&scale>.62){scale=Math.max(.6,scale*.85);resize()}
     else if(ema<13&&ups<3&&scale<Math.min(window.devicePixelRatio||1,1.5)){scale*=1.12;ups++;resize()}}
   requestAnimationFrame(frame);
 }
